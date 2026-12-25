@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>点亮属于你的圣诞树 · 实时演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eef1f4;background:#040a12;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;min-height:100dvh;overflow:hidden}
+main{width:min(100vw,177.7778vh);width:min(100vw,177.7778dvh);aspect-ratio:16/9;position:relative}
+canvas{position:absolute;inset:0;display:block;width:100%;height:100%}canvas#letters{width:31.25%;pointer-events:none;mask-image:linear-gradient(90deg,#111 0%,#111 64%,transparent 97%)}
+nav{background:rgba(5,13,27,.85);border:1px solid #ebd9ba33;position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;border-radius:9px;width:min(620px,94vw);padding:7px 11px;transition:opacity .23s;white-space:nowrap}
+nav.rest:not(:hover,:focus-within){opacity:0}
+button{border:0;cursor:pointer;background:transparent;font:inherit;font-size:14px;color:inherit;padding:6px 4px}button:hover{color:#f2ce98}input{flex:1;min-width:35px;accent-color:#f4d7ad;cursor:pointer}output{font:12px ui-monospace,monospace;color:#dae2eb}
+#status{position:fixed;max-width:86vw;color:#e7cfb1;padding:1em;text-align:center}button:focus-visible,input:focus-visible{outline:2px solid #e0b16b}
+@media (max-width:460px){nav{gap:5px;padding:5px}output{display:none}}
+@media (prefers-reduced-motion:reduce){nav{transition:none}}
+</style></head><body>
+<main id="stage" aria-label="四次拾色、穿树、烟花与银河"></main>
+<p id="status" role="status">正在准备光粒子。若画面未出现，请用支持 WebGL 的电脑浏览器打开。</p>
+<nav hidden id="bar" aria-label="播放控制"><button id="toggle">播放</button><button id="again">重播</button><input type="range" min="0" max="649" step="1" value="0" id="scrub" aria-label="画面进度"><output id="time"></output><button id="layer">隐藏代码</button></nav>
+<!--STAGE-->
+</body></html>
