@@ -394,6 +394,9 @@
   <button class="next-step" id="nextBtn" type="button">下一步 →</button>
 </section>
 
+<!-- 背景音乐 -->
+<audio id="bgm" src="meili.mp3" loop preload="auto"></audio>
+
 <!-- 照片放大查看 -->
 <div class="lightbox" id="lightbox" aria-hidden="true">
   <div class="lightbox-inner">
@@ -1845,9 +1848,8 @@
     if (e.key === 'Escape') closeLightbox();
   });
 
-  /* ================= 音乐盒（Jingle Bells） ================= */
-  const playBtn = $('#playBtn');
-  let actx = null, master = null, musicOn = false, musicTimer = null;
+  /* ================= 场景一：八音盒（Jingle Bells） ================= */
+  let actx = null, master = null, boxOn = false, musicTimer = null;
 
   const E4 = 329.63, G4 = 392.0, C5 = 523.25, D5 = 587.33,
         E5 = 659.25, F5 = 698.46, G5 = 783.99;
@@ -1909,7 +1911,7 @@
   }
 
   function scheduleLoop() {
-    if (!musicOn || !actx) return;
+    if (!boxOn || !actx) return;
     const start = actx.currentTime + 0.15;
     let at = start;
     for (const [f, b] of melody) {
@@ -1920,31 +1922,92 @@
     musicTimer = setTimeout(scheduleLoop, Math.max(600, (at - start + 0.8) * 1000));
   }
 
+  function startMusicBox() {
+    if (boxOn || opened) return;
+    ensureAudio();
+    if (!actx) return;
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    boxOn = true;
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setTargetAtTime(0.32, actx.currentTime, 0.3);
+    scheduleLoop();
+  }
+
+  function stopMusicBox() {
+    boxOn = false;
+    clearTimeout(musicTimer);
+    musicTimer = null;
+    if (!actx) return;
+    master.gain.cancelScheduledValues(actx.currentTime);
+    master.gain.setTargetAtTime(0.0001, actx.currentTime, 0.12);
+  }
+
+  /* ================= 场景二：背景音乐（meili.mp3） ================= */
+  const playBtn = $('#playBtn');
+  const bgm = $('#bgm');
+  let musicOn = false;
+  let musicPending = false;   // 进入圣诞树页后等待播放（被浏览器拦截时在下次交互重试）
+
+  // 音量放到最大：<audio> 音量拉满，并在 http(s) 下叠加增益放大
+  bgm.volume = 1;
+  let bgmGain = null;
+  try {
+    if (/^https?:$/.test(location.protocol)) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        const mctx = new AC();
+        const src = mctx.createMediaElementSource(bgm);
+        bgmGain = mctx.createGain();
+        bgmGain.gain.value = 2.6;           // 增益放大，提升听感音量
+        const comp = mctx.createDynamicsCompressor();
+        comp.threshold.value = -8;
+        comp.ratio.value = 12;
+        src.connect(bgmGain);
+        bgmGain.connect(comp);
+        comp.connect(mctx.destination);
+        bgm._mctx = mctx;
+      }
+    }
+  } catch (e) { bgmGain = null; }
+
+  function resumeBgmCtx() {
+    const mctx = bgm._mctx;
+    if (mctx && mctx.state === 'suspended') mctx.resume().catch(() => {});
+  }
+
   function updatePlayIcon() {
     playBtn.classList.toggle('on', musicOn);
     playBtn.setAttribute('aria-label', musicOn ? '暂停音乐' : '播放音乐');
   }
 
   function startMusic() {
-    ensureAudio();
-    if (!actx) return;
-    if (actx.state === 'suspended') actx.resume().catch(() => {});
     if (musicOn) return;
     musicOn = true;
-    master.gain.cancelScheduledValues(actx.currentTime);
-    master.gain.setTargetAtTime(0.32, actx.currentTime, 0.3);
-    scheduleLoop();
+    musicPending = false;
+    resumeBgmCtx();
+    const p = bgm.play();
+    if (p && p.catch) {
+      p.catch(() => {
+        // 浏览器阻止自动播放时回退为暂停状态，用户下次交互时重试
+        musicOn = false;
+        musicPending = true;
+        updatePlayIcon();
+      });
+    }
     updatePlayIcon();
   }
 
   function stopMusic() {
-    if (!actx) return;
     musicOn = false;
-    clearTimeout(musicTimer);
-    musicTimer = null;
-    master.gain.setTargetAtTime(0.0001, actx.currentTime, 0.12);
+    musicPending = false;
+    bgm.pause();
     updatePlayIcon();
   }
+
+  bgm.addEventListener('ended', () => {
+    musicOn = false;
+    updatePlayIcon();
+  });
 
   playBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1966,7 +2029,7 @@
   function showGift() {
     opened = true;
     scene1.classList.add('opening');
-    startMusic();            // 在点击手势内启动，浏览器允许自动播放音乐
+    stopMusicBox();          // 八音盒只在信封页播放
 
     setTimeout(() => {
       scene1.classList.remove('active');
@@ -1974,6 +2037,7 @@
       snowTarget = 1;
       startTree();
       sizeTree();
+      startMusic();          // 进入圣诞树页后再播放 meili.mp3
     }, 1450);
   }
 
@@ -1992,12 +2056,18 @@
 
   /* ================= 音乐自动播放尝试 ================= */
   function tryAutoMusic() {
-    ensureAudio();
-    if (!actx) return;
-    actx.resume().then(() => {
-      if (actx.state === 'running' && !musicOn) startMusic();
-    }).catch(() => {});
+    // 场景一：尝试自动播放八音盒
+    if (!opened) startMusicBox();
   }
+
+  // 用户初次与信封页交互时启动八音盒（绕过浏览器自动播放限制）
+  const wakeMusicBox = () => {
+    if (!opened && !boxOn) startMusicBox();
+    else if (musicPending) startMusic();   // 树页音乐被拦截时，任意交互后重试
+  };
+  window.addEventListener('pointerdown', wakeMusicBox, { passive: true });
+  window.addEventListener('keydown', wakeMusicBox);
+  window.addEventListener('touchstart', wakeMusicBox, { passive: true });
 
   tryAutoMusic();
   if (typeof WeixinJSBridge !== 'undefined') {
