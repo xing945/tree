@@ -375,6 +375,7 @@ class ChristmasEve {
   cameraStatus(mode, message) {
     const monitor = this.el('hand-monitor');
     const hasStream = !!this.camera.stream && mode !== 'off';
+    if (mode !== 'off') monitor.dataset.shown = 'true';
     const retry = mode === 'off' && !!message;
     monitor.dataset.state = mode;
     monitor.dataset.live = String(hasStream);

@@ -1,13 +1,15 @@
 'use strict';
 
 class WinterMusic {
-  constructor(src = '../gentleman.ogg') {
+  constructor(src = '../gentleman.m4a', fallback = '../gentleman.ogg') {
     this.src = new URL(src, document.baseURI).href;
+    this.fallback = fallback ? new URL(fallback, document.baseURI).href : '';
+    this.fallbackTried = false;
     this.audio = null;
     this.on = false;
     this.onchange = null;
     this.waitingForGesture = false;
-    this.unlockEvents = ['pointerdown', 'touchstart', 'keydown', 'click'];
+    this.unlockEvents = ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'keydown', 'click'];
     this.unlock = (event) => {
       const target = event && event.target;
       // 音乐按钮自己处理点击，避免手势解锁和按钮切换互相打架
@@ -22,6 +24,14 @@ class WinterMusic {
     audio.preload = 'auto';
     audio.volume = 0.6;
     audio.addEventListener('error', () => {
+      // 主格式无法播放时（如 iOS 不支持 ogg）换备用格式
+      if (!this.fallbackTried && this.fallback) {
+        this.fallbackTried = true;
+        audio.src = this.fallback;
+        audio.load();
+        if (this.on) audio.play().catch(() => {});
+        return;
+      }
       this.on = false;
       this.notify();
     });

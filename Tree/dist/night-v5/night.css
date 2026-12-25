@@ -854,6 +854,7 @@ textarea:focus-visible {
   background-repeat: no-repeat;
 }
 #hand-monitor[data-open='false'] #camera-frame { display: none; }
+#hand-monitor[data-shown='false'] { display: none; }
 #hand-monitor[data-live='true'] #camera {
   position: absolute;
   inset: 0;
