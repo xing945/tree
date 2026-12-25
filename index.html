@@ -1912,6 +1912,12 @@
 
   function scheduleLoop() {
     if (!boxOn || !actx) return;
+    // 线上 HTTPS 页面浏览器会拦截自动播放，AudioContext 处于 suspended；
+    // 等用户在页面上交互、context 真正运行后再开始排音符，避免无声音/音符堆叠
+    if (actx.state !== 'running') {
+      musicTimer = setTimeout(scheduleLoop, 300);
+      return;
+    }
     const start = actx.currentTime + 0.15;
     let at = start;
     for (const [f, b] of melody) {
@@ -1922,11 +1928,16 @@
     musicTimer = setTimeout(scheduleLoop, Math.max(600, (at - start + 0.8) * 1000));
   }
 
+  function resumeMusicBox() {
+    if (!actx) return;
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+  }
+
   function startMusicBox() {
     if (boxOn || opened) return;
     ensureAudio();
     if (!actx) return;
-    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    resumeMusicBox();
     boxOn = true;
     master.gain.cancelScheduledValues(actx.currentTime);
     master.gain.setTargetAtTime(0.32, actx.currentTime, 0.3);
@@ -2029,7 +2040,6 @@
   function showGift() {
     opened = true;
     scene1.classList.add('opening');
-    stopMusicBox();          // 八音盒只在信封页播放
 
     setTimeout(() => {
       scene1.classList.remove('active');
@@ -2037,6 +2047,7 @@
       snowTarget = 1;
       startTree();
       sizeTree();
+      stopMusicBox();        // 八音盒只在信封页播放
       startMusic();          // 进入圣诞树页后再播放 meili.mp3
     }, 1450);
   }
@@ -2062,8 +2073,10 @@
 
   // 用户初次与信封页交互时启动八音盒（绕过浏览器自动播放限制）
   const wakeMusicBox = () => {
-    if (!opened && !boxOn) startMusicBox();
-    else if (musicPending) startMusic();   // 树页音乐被拦截时，任意交互后重试
+    if (!opened) {
+      if (boxOn) resumeMusicBox();        // 线上被自动播放策略挂起时，交互后恢复
+      else startMusicBox();
+    } else if (musicPending) startMusic();   // 树页音乐被拦截时，任意交互后重试
   };
   window.addEventListener('pointerdown', wakeMusicBox, { passive: true });
   window.addEventListener('keydown', wakeMusicBox);
