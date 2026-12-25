@@ -931,7 +931,7 @@
     img.src = def.src;
   });
 
-  function drawPhotos(t, prog, cx, baseY, Hh, R) {
+  function drawPhotos(t, prog, cx, baseY, Hh, R, ang0) {
     photoHits.length = 0;
     for (let i = 0; i < PHOTO_DEFS.length; i++) {
       const def = PHOTO_DEFS[i];
@@ -944,11 +944,16 @@
       if (p <= 0) continue;
       const ap = easeOutCubic(p);
 
-      const ax = cx + def.side * R * (1 - s) * def.f;
-      const ay = baseY - Hh * s;
-      const S = R * (0.37 - 0.17 * s) * (0.55 + 0.45 * ap);
+      // 与其它挂件一样挂在螺旋光带上，随树的旋转一起转动
+      const a = s * TURNS * Math.PI * 2 + (-def.side * 0.9) + ang0;
+      const rr = Math.pow(1 - s, 1.02) * def.f;
+      const z = Math.sin(a);
+      const depth = 0.55 + 0.45 * (z * 0.5 + 0.5);
+      const ax = cx + Math.cos(a) * R * rr;
+      const ay = baseY - Hh * s - z * R * 0.03;
+      const S = R * (0.37 - 0.17 * s) * (0.55 + 0.45 * ap) * (0.72 + 0.32 * depth);
       const L = S * 0.24;
-      const ang = def.side * -0.05 + Math.sin(t * 0.95 + i * 1.7) * 0.055;
+      const ang = Math.sin(t * 0.95 + i * 1.7) * 0.055;
       const hovered = hoverPhoto === i;
       const sc = hovered ? 1.1 : 1;
       // 轻微横向透视缩放，模拟 3D 球体缓慢转动
@@ -959,7 +964,7 @@
       const hy = ay + cLocal * Math.cos(ang);
 
       tctx.save();
-      tctx.globalAlpha = ap;
+      tctx.globalAlpha = ap * (0.6 + 0.4 * depth);
 
       // 挂绳（与树同色系）
       const ropeC = mixC(theme.main, WHITE, 0.55);
@@ -1799,7 +1804,7 @@
     tctx.globalCompositeOperation = 'source-over';
     drawBalls(t, prog, cx, baseY, Hh, R, ang0);
     drawFestive(t, prog, cx, baseY, Hh, R, ang0);
-    drawPhotos(t, prog, cx, baseY, Hh, R);
+    drawPhotos(t, prog, cx, baseY, Hh, R, ang0);
     tctx.globalCompositeOperation = 'lighter';
 
     // 星星：底部连跳几下 → 顺着螺旋带出圣诞树 → 旋转一圈到达树顶
