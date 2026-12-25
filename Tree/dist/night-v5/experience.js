@@ -375,7 +375,8 @@ class ChristmasEve {
   cameraStatus(mode, message) {
     const monitor = this.el('hand-monitor');
     const hasStream = !!this.camera.stream && mode !== 'off';
-    if (mode !== 'off') monitor.dataset.shown = 'true';
+    // 关闭手势（以及摄像头未接通）时隐藏左下角取景小窗
+    monitor.dataset.shown = mode !== 'off' ? 'true' : 'false';
     const retry = mode === 'off' && !!message;
     monitor.dataset.state = mode;
     monitor.dataset.live = String(hasStream);

@@ -190,7 +190,14 @@ class HandCamera {
     this.state = state;
     this.cb.status(state, text);
   }
+  clearInitWatchdog() {
+    if (this.initWatchdog) {
+      clearTimeout(this.initWatchdog);
+      this.initWatchdog = null;
+    }
+  }
   finding() {
+    this.clearInitWatchdog();
     if (this.state !== 'off') this.report('search', '伸出一只手，让指尖的光出现');
   }
   found() {
@@ -239,7 +246,13 @@ class HandCamera {
         { once: true }
       );
       this.report('connecting', '摄像头已接通，正在等待第一帧画面。');
-      await this.video.play();
+      // 某些浏览器（页面隐藏、自动播放受限）下 play() 可能一直挂起，加超时兜底
+      await Promise.race([
+        this.video.play(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new DOMException('Video play timeout', 'TimeoutError')), 8000)
+        ),
+      ]);
       if (run !== this.run) return;
       await this.startRecognition(run);
     } catch (error) {
@@ -252,8 +265,11 @@ class HandCamera {
         NotReadableError: '摄像头暂时无法读取。请检查其他应用是否在使用。',
         AbortError: '连接已中断，请检查摄像头后重试。',
         SecurityError: '此窗口限制了摄像头，请用 Safari 或 Chrome 打开本页。',
+        TimeoutError: '摄像头画面未能播放，请重试或用系统浏览器打开。',
       };
-      const message = this.stream ? '摄像头画面未能播放，请重试或用系统浏览器打开。' : messages[error.name];
+      const message = this.stream && error.name !== 'TimeoutError'
+        ? '摄像头画面未能播放，请重试或用系统浏览器打开。'
+        : messages[error.name];
       this.stop(message || '摄像头未能连接，请重新开启。');
     }
   }
@@ -262,6 +278,11 @@ class HandCamera {
   }
   async startRecognition(run) {
     this.report('loading', '正在载入本机手势识别');
+    // 总超时兜底：模型/算法资源下载或初始化卡住时不再永远停留在“正在载入手势”
+    this.clearInitWatchdog();
+    this.initWatchdog = setTimeout(() => {
+      if (run === this.run && this.state === 'loading') this.previewOnly('手势识别加载超时，可点击下方按钮重试。');
+    }, 45000);
     try {
       let workerReady = false;
       if (window.Worker && window.createImageBitmap && window.OffscreenCanvas)
@@ -269,6 +290,7 @@ class HandCamera {
       if (run !== this.run) return;
       if (!workerReady) await this.mainSetup(run);
       if (run !== this.run) return;
+      this.clearInitWatchdog();
       this.lastFrame = -1;
       this.lastTime = -Infinity;
       this.pending = false;
@@ -278,7 +300,8 @@ class HandCamera {
       if (run === this.run) this.previewOnly();
     }
   }
-  previewOnly() {
+  previewOnly(message) {
+    this.clearInitWatchdog();
     cancelAnimationFrame(this.frameRequest);
     this.worker?.terminate();
     this.worker = null;
@@ -287,10 +310,22 @@ class HandCamera {
     this.pending = false;
     this.gestures.reset();
     this.cb.lost();
-    this.report('preview', '镜头已接通，手势识别暂未就绪。');
+    this.report('preview', message || '镜头已接通，手势识别暂未就绪。');
   }
   async mainSetup(run) {
-    const model = await openHandModel(this.assets);
+    // 主线程加载同样加超时，避免 import / wasm / 模型下载挂起后一直卡在 loading
+    const loading = openHandModel(this.assets);
+    let model;
+    try {
+      model = await Promise.race([
+        loading,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Hand model load timeout')), 30000)),
+      ]);
+    } catch (error) {
+      // 超时后才加载完成的模型及时释放，避免泄漏
+      loading.then((late) => { try { late.close(); } catch {} }).catch(() => {});
+      throw error;
+    }
     if (run !== this.run) {
       model.close();
       return;
@@ -312,7 +347,7 @@ class HandCamera {
         }
         resolve(ok);
       };
-      const timeout = setTimeout(() => finish(false), 9000);
+      const timeout = setTimeout(() => finish(false), 15000);
       this.cancelInit = () => finish(false);
       try {
         worker = new Worker(new URL('./night-v5/hand-worker.js', document.baseURI));
@@ -405,6 +440,7 @@ class HandCamera {
   }
   stop(message = '') {
     ++this.run;
+    this.clearInitWatchdog();
     cancelAnimationFrame(this.frameRequest);
     this.cancelInit?.();
     this.cancelInit = null;
