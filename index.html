@@ -1997,8 +1997,16 @@
     musicPending = false;
     resumeBgmCtx();
     const p = bgm.play();
-    if (p && p.catch) {
-      p.catch(() => {
+    if (p && p.then) {
+      p.then(() => {
+        resumeBgmCtx();
+        // 音频被路由到 Web Audio 后，若 context 仍处于 suspended 同样没有声音
+        if (bgm._mctx && bgm._mctx.state !== 'running') {
+          musicOn = false;
+          musicPending = true;
+          updatePlayIcon();
+        }
+      }).catch(() => {
         // 浏览器阻止自动播放时回退为暂停状态，用户下次交互时重试
         musicOn = false;
         musicPending = true;
@@ -2066,28 +2074,59 @@
   });
 
   /* ================= 音乐自动播放尝试 ================= */
+  let autoRetryTimer = null;
   function tryAutoMusic() {
-    // 场景一：尝试自动播放八音盒
-    if (!opened) startMusicBox();
+    if (opened) {
+      clearInterval(autoRetryTimer);
+      autoRetryTimer = null;
+      return;
+    }
+    if (!actx) ensureAudio();
+    if (!actx) return;
+    if (actx.state === 'running') {
+      if (!boxOn) startMusicBox();
+      if (boxOn) {
+        clearInterval(autoRetryTimer);
+        autoRetryTimer = null;
+      }
+      return;
+    }
+    // 处于 suspended：持续尝试恢复（部分浏览器授权/首次媒体互动后会放行）
+    actx.resume().then(() => {
+      if (!opened && actx && actx.state === 'running' && !boxOn) startMusicBox();
+    }).catch(() => {});
   }
 
-  // 用户初次与信封页交互时启动八音盒（绕过浏览器自动播放限制）
+  // 任何交互（点击、触摸、按键、鼠标、滚动等）都尝试恢复自动播放
   const wakeMusicBox = () => {
     if (!opened) {
-      if (boxOn) resumeMusicBox();        // 线上被自动播放策略挂起时，交互后恢复
-      else startMusicBox();
+      if (boxOn) {
+        if (actx && actx.state === 'running') return;
+        resumeMusicBox();               // 线上被自动播放策略挂起时，交互后恢复
+      } else startMusicBox();
+      tryAutoMusic();
     } else if (musicPending) startMusic();   // 树页音乐被拦截时，任意交互后重试
   };
-  window.addEventListener('pointerdown', wakeMusicBox, { passive: true });
-  window.addEventListener('keydown', wakeMusicBox);
-  window.addEventListener('touchstart', wakeMusicBox, { passive: true });
+  for (const type of [
+    'pointerdown', 'pointerup', 'pointermove', 'mousedown', 'mouseup', 'click',
+    'touchstart', 'touchend', 'touchmove', 'keydown', 'keyup', 'wheel', 'scroll',
+  ]) {
+    window.addEventListener(type, wakeMusicBox, { passive: true, capture: true });
+  }
 
   tryAutoMusic();
+  // 加载完成后继续尝试，直到浏览器放行
+  autoRetryTimer = setInterval(tryAutoMusic, 600);
+  window.addEventListener('load', tryAutoMusic);
+  window.addEventListener('pageshow', tryAutoMusic);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tryAutoMusic(); });
+  window.addEventListener('focus', tryAutoMusic);
   if (typeof WeixinJSBridge !== 'undefined') {
     try { WeixinJSBridge.invoke('getNetworkType', {}, tryAutoMusic); } catch (e) {}
   } else if (document.addEventListener) {
     document.addEventListener('WeixinJSBridgeReady', tryAutoMusic, false);
   }
+  document.addEventListener('WeixinJSBridgeReady', tryAutoMusic, false);
 
   /* ================= 尺寸初始化 ================= */
   window.addEventListener('resize', () => {
